@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Sakura Sushi — 桜寿司</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600;700&family=Zen+Maru+Gothic:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: {
+          ink:    '#0F1419',
+          indigo: '#1A1F2E',
+          slate2: '#252B3B',
+          sakura: '#E8A0BF',
+          gold:   '#C9A86A',
+          cream:  '#F5F0E8',
+          muted:  '#8A91A3',
+        },
+        fontFamily: {
+          display: ['"Cormorant Garamond"', 'serif'],
+          body:    ['"Zen Maru Gothic"', 'sans-serif'],
+          mono:    ['"JetBrains Mono"', 'monospace'],
+        },
+      }
+    }
+  }
+</script>
+<style>
+  html { scroll-behavior: smooth; }
+  body { background: #0F1419; }
+
+  /* Sakura gulbarglari */
+  @keyframes fall {
+    0%   { transform: translateY(-10vh) translateX(0) rotate(0deg); opacity: 0; }
+    10%  { opacity: 0.8; }
+    90%  { opacity: 0.8; }
+    100% { transform: translateY(110vh) translateX(40px) rotate(360deg); opacity: 0; }
+  }
+  .petal {
+    position: fixed; top: -10vh; z-index: 5; pointer-events: none;
+    width: 14px; height: 14px; border-radius: 100% 0 100% 0;
+    background: radial-gradient(circle at 30% 30%, #F3C5D8, #E8A0BF);
+    animation: fall linear infinite;
+  }
+
+  /* Scroll reveal */
+  .reveal { opacity: 0; transform: translateY(30px); transition: all .8s cubic-bezier(.16,1,.3,1); }
+  .reveal.show { opacity: 1; transform: translateY(0); }
+
+  @keyframes fadeUp { from { opacity:0; transform: translateY(20px);} to {opacity:1; transform:none;} }
+  .hero-line { animation: fadeUp 1s cubic-bezier(.16,1,.3,1) both; }
+
+  ::-webkit-scrollbar { width: 8px; }
+  ::-webkit-scrollbar-track { background: #0F1419; }
+  ::-webkit-scrollbar-thumb { background: #252B3B; border-radius: 4px; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .petal { display: none; }
+    .reveal { opacity:1; transform:none; transition:none; }
+    .hero-line { animation:none; }
+  }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useEffect, useRef } = React;
+
+/* ============================================================
+   MA'LUMOTLAR QATLAMI  (real loyihada -> GET /api/menu)
+   ============================================================ */
+const MENU_DATA = [
+  { id: 1, name: "Philadelphia",   jp: "フィラデルフィア", cat: "Roll",    price: 48000, desc: "Losos, krem-pishloq, bodring, avokado", emoji: "🍣" },
+  { id: 2, name: "Sakura Special", jp: "桜スペシャル",     cat: "Roll",    price: 62000, desc: "Tunets, ikra, mango, maxsus sous",       emoji: "🌸" },
+  { id: 3, name: "California",     jp: "カリフォルニア",   cat: "Roll",    price: 42000, desc: "Krab, avokado, tobiko ikrasi",           emoji: "🍙" },
+  { id: 4, name: "Unagi Nigiri",   jp: "うなぎ",           cat: "Nigiri",  price: 36000, desc: "Grilda pishirilgan ilon baliq",         emoji: "🥢" },
+  { id: 5, name: "Sake Nigiri",    jp: "サーモン",         cat: "Nigiri",  price: 32000, desc: "Yangi losos, sirka guruchda",           emoji: "🍤" },
+  { id: 6, name: "Tobiko Gunkan",  jp: "とびこ軍艦",       cat: "Nigiri",  price: 38000, desc: "Uchuvchi baliq ikrasi, nori",           emoji: "🟠" },
+  { id: 7, name: "Miso Ramen",     jp: "味噌ラーメン",     cat: "Issiq",   price: 45000, desc: "Tovuq bulyoni, miso, chashu",           emoji: "🍜" },
+  { id: 8, name: "Tempura Set",    jp: "天ぷら",           cat: "Issiq",   price: 52000, desc: "Krevetka va sabzavot tempura",          emoji: "🍤" },
+  { id: 9, name: "Matcha Mochi",   jp: "抹茶餅",           cat: "Shirin",  price: 24000, desc: "Matcha mochi muzqaymoq, 3 dona",        emoji: "🍡" },
+];
+
+const CATS = ["Hammasi", "Roll", "Nigiri", "Issiq", "Shirin"];
+
+const fmt = (n) => new Intl.NumberFormat('uz-UZ').format(n) + " so'm";
+
+/* ============================================================
+   MOCK BACKEND  (real loyihada -> POST /api/order)
+   Telegram bot / telefon raqamga yuborishni simulyatsiya qiladi
+   ============================================================ */
+const TELEGRAM_BOT = "sakura_sushi_bot";   // demo uchun
+const PHONE = "+998 90 123 45 67";
+
+function mockOrderAPI(cart, total, customer) {
+  const lines = cart.map(i => `• ${i.name} ×${i.qty} — ${fmt(i.price * i.qty)}`).join("\n");
+  const text =
+`🌸 SAKURA SUSHI — Yangi buyurtma
+─────────────────
+${lines}
+─────────────────
+Jami: ${fmt(total)}
+Mijoz: ${customer.name}
+Tel: ${customer.phone}`;
+
+  // Real backendda bu yerda fetch('/api/order', {method:'POST', ...}) bo'lardi.
+  console.log("[MOCK POST /api/order]\n" + text);
+
+  return {
+    ok: true,
+    orderId: "SK-" + Math.floor(1000 + Math.random() * 9000),
+    telegramUrl: `https://t.me/${TELEGRAM_BOT}?text=${encodeURIComponent(text)}`,
+  };
+}
+
+/* ============================================================
+   SCROLL REVEAL HOOK
+   ============================================================ */
+function useReveal() {
+  useEffect(() => {
+    const els = document.querySelectorAll('.reveal');
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach(e => { if (e.isIntersecting) e.target.classList.add('show'); });
+    }, { threshold: 0.15 });
+    els.forEach(el => io.observe(el));
+    return () => io.disconnect();
+  });
+}
+
+/* ============================================================
+   SAKURA GULBARGLARI
+   ============================================================ */
+function Petals() {
+  const petals = Array.from({ length: 14 });
+  return (
+    <>
+      {petals.map((_, i) => (
+        <span key={i} className="petal" style={{
+          left: `${Math.random() * 100}%`,
+          animationDuration: `${8 + Math.random() * 8}s`,
+          animationDelay: `${Math.random() * 8}s`,
+          transform: `scale(${0.5 + Math.random()})`,
+        }} />
+      ))}
+    </>
+  );
+}
+
+/* ============================================================
+   NAVBAR
+   ============================================================ */
+function Nav({ count, onCart }) {
+  return (
+    <nav className="fixed top-0 inset-x-0 z-40 backdrop-blur-md bg-ink/70 border-b border-white/5">
+      <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
+        <a href="#top" className="flex items-baseline gap-2">
+          <span className="font-display text-2xl text-cream tracking-wide">Sakura</span>
+          <span className="font-body text-sakura text-sm">桜寿司</span>
+        </a>
+        <div className="hidden md:flex items-center gap-8 font-body text-sm text-muted">
+          <a href="#menu" className="hover:text-cream transition">Menyu</a>
+          <a href="#about" className="hover:text-cream transition">Biz haqimizda</a>
+          <a href="#contact" className="hover:text-cream transition">Aloqa</a>
+        </div>
+        <button onClick={onCart}
+          className="relative group flex items-center gap-2 px-4 py-2 rounded-full border border-gold/30 text-cream hover:border-gold transition">
+          <span className="font-body text-sm">Savatcha</span>
+          {count > 0 && (
+            <span className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-sakura text-ink text-xs font-mono font-semibold flex items-center justify-center">
+              {count}
+            </span>
+          )}
+        </button>
+      </div>
+    </nav>
+  );
+}
+
+/* ============================================================
+   HERO — BOSH SAHIFA
+   ============================================================ */
+function Hero() {
+  return (
+    <header id="top" className="relative min-h-screen flex items-center overflow-hidden">
+      <div className="absolute inset-0 bg-gradient-to-b from-indigo via-ink to-ink" />
+      <div className="absolute -top-1/4 -right-1/4 w-[700px] h-[700px] rounded-full bg-sakura/10 blur-[120px]" />
+      <div className="absolute bottom-0 -left-1/4 w-[600px] h-[600px] rounded-full bg-gold/5 blur-[120px]" />
+
+      <div className="relative max-w-6xl mx-auto px-6 pt-20">
+        <p className="hero-line font-body text-sakura tracking-[0.3em] text-sm mb-6" style={{animationDelay:'.1s'}}>
+          桜 · TOSHKENT
+        </p>
+        <h1 className="hero-line font-display text-cream leading-[0.95] mb-8"
+            style={{ fontSize: 'clamp(3rem, 9vw, 7rem)', animationDelay:'.25s' }}>
+          Har bir luqma —<br/>
+          <span className="italic text-gold">kichik bir she'r.</span>
+        </h1>
+        <p className="hero-line font-body text-muted max-w-md text-lg leading-relaxed mb-10" style={{animationDelay:'.4s'}}>
+          Yapon ustalarining qo'lidan chiqqan yangi sushi. Sokinlik, nafislik
+          va mukammal ta'm uyg'unligi.
+        </p>
+        <div className="hero-line flex flex-wrap gap-4" style={{animationDelay:'.55s'}}>
+          <a href="#menu"
+             className="px-8 py-4 rounded-full bg-sakura text-ink font-body font-medium hover:bg-cream transition shadow-lg shadow-sakura/20">
+            Menyuni ko'rish
+          </a>
+          <a href="#about"
+             className="px-8 py-4 rounded-full border border-white/15 text-cream font-body hover:border-cream transition">
+            Biz haqimizda
+          </a>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+/* ============================================================
+   MENYU KARTASI
+   ============================================================ */
+function MenuCard({ item, onAdd }) {
+  return (
+    <div className="reveal group relative rounded-2xl bg-indigo border border-white/5 p-6 hover:border-gold/30 transition-all duration-500 hover:-translate-y-1">
+      <div className="flex items-start justify-between mb-4">
+        <span className="text-4xl group-hover:scale-110 transition-transform duration-500">{item.emoji}</span>
+        <span className="font-body text-xs text-muted border border-white/10 rounded-full px-3 py-1">{item.cat}</span>
+      </div>
+      <h3 className="font-display text-2xl text-cream">{item.name}</h3>
+      <p className="font-body text-sakura/70 text-sm mb-3">{item.jp}</p>
+      <p className="font-body text-muted text-sm leading-relaxed mb-6 min-h-[40px]">{item.desc}</p>
+      <div className="flex items-center justify-between">
+        <span className="font-mono text-gold">{fmt(item.price)}</span>
+        <button onClick={() => onAdd(item)}
+          className="w-10 h-10 rounded-full bg-slate2 text-cream text-xl flex items-center justify-center hover:bg-sakura hover:text-ink transition">
+          +
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================
+   MENYU BO'LIMI
+   ============================================================ */
+function Menu({ onAdd }) {
+  const [active, setActive] = useState("Hammasi");
+  const list = active === "Hammasi" ? MENU_DATA : MENU_DATA.filter(i => i.cat === active);
+
+  return (
+    <section id="menu" className="relative max-w-6xl mx-auto px-6 py-28">
+      <div className="reveal mb-14">
+        <p className="font-body text-sakura tracking-[0.3em] text-sm mb-3">お品書き</p>
+        <h2 className="font-display text-cream" style={{ fontSize: 'clamp(2.5rem, 6vw, 4.5rem)' }}>
+          Menyu
+        </h2>
+      </div>
+
+      <div className="reveal flex flex-wrap gap-3 mb-12">
+        {CATS.map(c => (
+          <button key={c} onClick={() => setActive(c)}
+            className={`px-5 py-2 rounded-full font-body text-sm transition ${
+              active === c ? 'bg-sakura text-ink' : 'border border-white/10 text-muted hover:text-cream'
+            }`}>
+            {c}
+          </button>
+        ))}
+      </div>
+
+      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        {list.map(item => <MenuCard key={item.id} item={item} onAdd={onAdd} />)}
+      </div>
+    </section>
+  );
+}
+
+/* ============================================================
+   ABOUT
+   ============================================================ */
+function About() {
+  return (
+    <section id="about" className="relative max-w-6xl mx-auto px-6 py-28">
+      <div className="grid md:grid-cols-2 gap-16 items-center">
+        <div className="reveal">
+          <p className="font-body text-sakura tracking-[0.3em] text-sm mb-3">私たちについて</p>
+          <h2 className="font-display text-cream mb-6" style={{ fontSize: 'clamp(2rem, 5vw, 3.5rem)' }}>
+            Sodda. Sof. <span className="italic text-gold">Samimiy.</span>
+          </h2>
+          <p className="font-body text-muted leading-relaxed mb-4">
+            Bizning oshpazlarimiz Tokioda tahsil olgan. Har bir taom — guruch,
+            baliq va sabrning uyg'unligi. Biz ortiqcha narsani qo'shmaymiz,
+            faqat eng zarurini qoldiramiz.
+          </p>
+          <p className="font-body text-muted leading-relaxed">
+            「いただきます」 — taomdan oldin aytiladigan bu so'z minnatdorchilik
+            ramzi. Biz ham sizga shu his bilan xizmat qilamiz.
+          </p>
+        </div>
+        <div className="reveal grid grid-cols-3 gap-4">
+          {[["12","Yillik tajriba"],["48","Taom turi"],["100%","Yangi mahsulot"]].map(([n,l]) => (
+            <div key={l} className="rounded-2xl bg-indigo border border-white/5 p-5 text-center">
+              <div className="font-display text-3xl text-gold">{n}</div>
+              <div className="font-body text-xs text-muted mt-2">{l}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ============================================================
+   SAVATCHA (drawer)
+   ============================================================ */
+function CartDrawer({ open, onClose, cart, total, onQty, onRemove, onCheckout }) {
+  return (
+    <div className={`fixed inset-0 z-50 ${open ? '' : 'pointer-events-none'}`}>
+      <div onClick={onClose}
+        className={`absolute inset-0 bg-black/60 transition-opacity ${open ? 'opacity-100' : 'opacity-0'}`} />
+      <div className={`absolute right-0 top-0 h-full w-full max-w-md bg-ink border-l border-white/10 transition-transform duration-500 ${open ? 'translate-x-0' : 'translate-x-full'}`}>
+        <div className="flex items-center justify-between p-6 border-b border-white/10">
+          <h3 className="font-display text-2xl text-cream">Savatcha</h3>
+          <button onClick={onClose} className="text-muted hover:text-cream text-2xl">✕</button>
+        </div>
+
+        <div className="p-6 overflow-y-auto" style={{ maxHeight: 'calc(100vh - 240px)' }}>
+          {cart.length === 0 ? (
+            <p className="font-body text-muted text-center py-16">
+              Savatcha bo'sh.<br/>Menyudan tanlang 🌸
+            </p>
+          ) : cart.map(i => (
+            <div key={i.id} className="flex items-center gap-4 mb-5">
+              <span className="text-3xl">{i.emoji}</span>
+              <div className="flex-1">
+                <p className="font-body text-cream text-sm">{i.name}</p>
+                <p className="font-mono text-gold text-xs">{fmt(i.price)}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button onClick={() => onQty(i.id, -1)} className="w-7 h-7 rounded-full bg-slate2 text-cream">−</button>
+                <span className="font-mono text-cream w-6 text-center">{i.qty}</span>
+                <button onClick={() => onQty(i.id, +1)} className="w-7 h-7 rounded-full bg-slate2 text-cream">+</button>
+              </div>
+              <button onClick={() => onRemove(i.id)} className="text-muted hover:text-sakura">✕</button>
+            </div>
+          ))}
+        </div>
+
+        {cart.length > 0 && (
+          <div className="absolute bottom-0 inset-x-0 p-6 border-t border-white/10 bg-ink">
+            <div className="flex justify-between mb-4">
+              <span className="font-body text-muted">Jami</span>
+              <span className="font-mono text-gold text-lg">{fmt(total)}</span>
+            </div>
+            <button onClick={onCheckout}
+              className="w-full py-4 rounded-full bg-sakura text-ink font-body font-medium hover:bg-cream transition">
+              Buyurtma berish
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================
+   CHECKOUT MODAL
+   ============================================================ */
+function Checkout({ open, onClose, cart, total, onConfirm }) {
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [result, setResult] = useState(null);
+
+  if (!open) return null;
+
+  const submit = () => {
+    if (!name.trim() || !phone.trim()) return;
+    const res = mockOrderAPI(cart, total, { name, phone });
+    setResult(res);
+    onConfirm();
+  };
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-6">
+      <div onClick={onClose} className="absolute inset-0 bg-black/70" />
+      <div className="relative w-full max-w-md rounded-2xl bg-indigo border border-white/10 p-8">
+        {!result ? (
+          <>
+            <h3 className="font-display text-2xl text-cream mb-1">Buyurtmani tasdiqlash</h3>
+            <p className="font-body text-muted text-sm mb-6">Jami: <span className="text-gold font-mono">{fmt(total)}</span></p>
+            <label className="block font-body text-sm text-muted mb-2">Ismingiz</label>
+            <input value={name} onChange={e => setName(e.target.value)}
+              className="w-full mb-4 px-4 py-3 rounded-xl bg-ink border border-white/10 text-cream font-body focus:border-sakura outline-none"
+              placeholder="Masalan: Shamsuddeen" />
+            <label className="block font-body text-sm text-muted mb-2">Telefon raqam</label>
+            <input value={phone} onChange={e => setPhone(e.target.value)}
+              className="w-full mb-6 px-4 py-3 rounded-xl bg-ink border border-white/10 text-cream font-mono focus:border-sakura outline-none"
+              placeholder="+998 __ ___ __ __" />
+            <button onClick={submit}
+              className="w-full py-4 rounded-full bg-sakura text-ink font-body font-medium hover:bg-cream transition">
+              Tasdiqlash
+            </button>
+            <p className="font-body text-xs text-muted text-center mt-4">
+              Yoki qo'ng'iroq qiling: <span className="text-cream">{PHONE}</span>
+            </p>
+          </>
+        ) : (
+          <div className="text-center">
+            <div className="text-5xl mb-4">🌸</div>
+            <h3 className="font-display text-3xl text-cream mb-2">Rahmat!</h3>
+            <p className="font-body text-muted mb-1">Buyurtma raqami:</p>
+            <p className="font-mono text-gold text-lg mb-6">{result.orderId}</p>
+            <a href={result.telegramUrl} target="_blank" rel="noopener"
+              className="block w-full py-4 rounded-full bg-sakura text-ink font-body font-medium hover:bg-cream transition mb-3">
+              Telegram orqali yuborish
+            </a>
+            <button onClick={onClose} className="font-body text-muted text-sm hover:text-cream">Yopish</button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================
+   FOOTER
+   ============================================================ */
+function Footer() {
+  return (
+    <footer id="contact" className="border-t border-white/5 mt-12">
+      <div className="max-w-6xl mx-auto px-6 py-16 grid md:grid-cols-3 gap-10">
+        <div>
+          <div className="flex items-baseline gap-2 mb-4">
+            <span className="font-display text-2xl text-cream">Sakura</span>
+            <span className="font-body text-sakura text-sm">桜寿司</span>
+          </div>
+          <p className="font-body text-muted text-sm leading-relaxed">
+            Toshkent shahridagi eng nafis yapon oshxonasi.
+          </p>
+        </div>
+        <div>
+          <p className="font-body text-cream mb-4">Aloqa</p>
+          <p className="font-body text-muted text-sm mb-2">{PHONE}</p>
+          <p className="font-body text-muted text-sm">Amir Temur ko'chasi, 12</p>
+        </div>
+        <div>
+          <p className="font-body text-cream mb-4">Ish vaqti</p>
+          <p className="font-body text-muted text-sm mb-2">Dush–Yak: 10:00 – 23:00</p>
+          <p className="font-body text-muted text-sm">Yetkazib berish mavjud</p>
+        </div>
+      </div>
+      <div className="border-t border-white/5 py-6 text-center font-body text-xs text-muted">
+        © 2026 Sakura Sushi · ありがとうございます
+      </div>
+    </footer>
+  );
+}
+
+/* ============================================================
+   ASOSIY APP — savatcha mantig'i (real loyihada useCart hooki)
+   ============================================================ */
+function App() {
+  const [cart, setCart] = useState([]);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [checkout, setCheckout] = useState(false);
+  useReveal();
+
+  const add = (item) => {
+    setCart(prev => {
+      const ex = prev.find(i => i.id === item.id);
+      if (ex) return prev.map(i => i.id === item.id ? { ...i, qty: i.qty + 1 } : i);
+      return [...prev, { ...item, qty: 1 }];
+    });
+    setCartOpen(true);
+  };
+  const changeQty = (id, d) => setCart(prev => prev
+    .map(i => i.id === id ? { ...i, qty: i.qty + d } : i)
+    .filter(i => i.qty > 0));
+  const remove = (id) => setCart(prev => prev.filter(i => i.id !== id));
+
+  const total = cart.reduce((s, i) => s + i.price * i.qty, 0);
+  const count = cart.reduce((s, i) => s + i.qty, 0);
+
+  return (
+    <div className="font-body text-cream selection:bg-sakura selection:text-ink">
+      <Petals />
+      <Nav count={count} onCart={() => setCartOpen(true)} />
+      <Hero />
+      <Menu onAdd={add} />
+      <About />
+      <Footer />
+
+      <CartDrawer
+        open={cartOpen} onClose={() => setCartOpen(false)}
+        cart={cart} total={total}
+        onQty={changeQty} onRemove={remove}
+        onCheckout={() => { setCartOpen(false); setCheckout(true); }}
+      />
+      <Checkout
+        open={checkout} onClose={() => setCheckout(false)}
+        cart={cart} total={total}
+        onConfirm={() => setCart([])}
+      />
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
